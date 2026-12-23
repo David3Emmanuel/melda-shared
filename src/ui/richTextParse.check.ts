@@ -5,7 +5,7 @@
 //
 // Run with `pnpm check:richtext` (tsx). No framework - assert + throw.
 
-import { parseBlocks, tokenizeInline } from './richTextParse';
+import { parseBlocks, texToLabel, tokenizeInline } from './richTextParse';
 import { svgIsError, texToImage } from './richTextMath';
 
 let passed = 0;
@@ -98,6 +98,33 @@ console.log('richTextParse');
   );
 }
 
+// --- lists models really emit: numbered, starred, and with no blank line -----
+{
+  const blocks = parseBlocks('Steps:\n1. Find the *mass*.\n2. Divide.\n\n* First\n* Second');
+  ok(
+    blocks.map((b) => b.kind).join() === 'paragraph,list,list',
+    'a list directly under a sentence is still a list',
+  );
+  const [, numbered, starred] = blocks;
+  ok(numbered.kind === 'list' && numbered.markers.join() === '1.,2.', 'numbers are kept');
+  ok(
+    numbered.kind === 'list' && numbered.items[0].some((r) => r.kind === 'italic'),
+    '*italic* is parsed inside an item',
+  );
+  ok(starred.kind === 'list' && starred.items.length === 2, '* starts a bullet');
+  ok(
+    ['2 * 3 * 4', '2*3*4'].every((s) => tokenizeInline(s).every((r) => r.kind === 'text')),
+    'asterisks used as multiplication stay literal',
+  );
+}
+
+// --- spoken labels for formulas ----------------------------------------------
+ok(texToLabel('N = n \\times N_A') === 'N = n times N sub A', 'a formula reads as words');
+ok(
+  texToLabel('\\frac{1}{2}\\,\\mathrm{mol^{-1}}').includes('1 over 2'),
+  'a fraction reads as "over"',
+);
+
 // --- plain prose passes through unchanged -----------------------------------
 {
   const blocks = parseBlocks('Just a normal sentence with no formatting.');
@@ -132,12 +159,14 @@ console.log('richTextParse');
     ok(!svgIsError(img.svg), `${label} converts without a MathJax error`);
     ok(/<(path|rect|line|use|g)\b/.test(img.svg), `${label} SVG carries drawn geometry`);
     ok(img.width > 0 && img.height > 0, `${label} has positive px dimensions`);
-    ok(Number.isInteger(img.width) && Number.isInteger(img.height), `${label} dimensions are integers`);
+    ok(
+      Number.isInteger(img.width) && Number.isInteger(img.height),
+      `${label} dimensions are integers`,
+    );
     // The bug that would render math invisible: RN-SVG cannot parse `ex` units.
     ok(!/\bwidth="[^"]*ex"/.test(img.svg), `${label} SVG drops the unparseable ex width`);
     ok(!/\bheight="[^"]*ex"/.test(img.svg), `${label} SVG drops the unparseable ex height`);
     ok(/viewBox="/.test(img.svg), `${label} SVG keeps its viewBox so it scales`);
-    ok(img.width <= 320, `${label} width is capped to the content column`);
     // Unresolved currentColor paints nothing in react-native-svg -> invisible math.
     ok(!/currentColor/.test(img.svg), `${label} SVG has no unresolved currentColor`);
   }

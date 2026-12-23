@@ -1,5 +1,5 @@
 // A rich-text renderer for AI-authored lesson prose: Markdown (headings, bold,
-// bullet lists, blank-line paragraphs) plus LaTeX math. Math is rendered
+// italic, bullet and numbered lists, paragraphs) plus LaTeX math. Math is rendered
 // server-style to SVG by MathJax's liteAdaptor (no DOM, no WebView), and the
 // inner <svg> is drawn by react-native-svg's SvgXml - so the exact same output
 // works on web (react-native-web) and native Android.
@@ -19,7 +19,7 @@ import { View, type ViewStyle } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { color, sp, weight } from './tokens';
 import { Txt } from './components';
-import { parseBlocks, type Inline } from './richTextParse';
+import { parseBlocks, texToLabel, type Inline } from './richTextParse';
 import { texToImage } from './richTextMath';
 
 function MathSvg({ tex, display }: { tex: string; display: boolean }) {
@@ -33,12 +33,19 @@ function MathSvg({ tex, display }: { tex: string; display: boolean }) {
     );
   }
   return (
-    <SvgXml
-      xml={img.svg}
-      width={img.width}
-      height={img.height}
-      style={display ? { alignSelf: 'center', marginVertical: sp.sm } : undefined}
-    />
+    // Sized by its box, not fixed pixels: maxWidth shrinks a wide equation to
+    // whatever card it sits in, and aspectRatio keeps it in proportion.
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={texToLabel(tex)}
+      style={[
+        { width: img.width, maxWidth: '100%', aspectRatio: img.width / img.height },
+        display ? { alignSelf: 'center', marginVertical: sp.sm } : null,
+      ]}
+    >
+      <SvgXml xml={img.svg} width="100%" height="100%" />
+    </View>
   );
 }
 
@@ -52,34 +59,45 @@ function InlineRun({ run }: { run: Inline }) {
     );
   }
   return (
-    <Txt variant="body" c={color.inkSecondary}>
+    <Txt
+      variant="body"
+      c={color.inkSecondary}
+      style={run.kind === 'italic' ? { fontStyle: 'italic' } : undefined}
+    >
       {run.value}
     </Txt>
   );
 }
 
-// A paragraph that contains inline math must flow word-by-word: React Native
-// cannot wrap text around a non-text child, so one big <Txt> would push the math
-// onto its own line. Splitting into word runs lets the wrap row lay math inline.
-// Math-free paragraphs keep the cheaper whole-run rendering.
-function renderRuns(runs: Inline[]) {
-  const hasMath = runs.some((r) => r.kind === 'math');
-  if (!hasMath) {
-    return runs.map((run, k) => <InlineRun key={k} run={run} />);
+// Without math, every run nests in ONE <Txt> so bold and italic wrap inside the
+// sentence. With math that is impossible (React Native cannot wrap text around a
+// non-text child), so the runs are split into words and laid out in a wrap row.
+function Runs({ runs }: { runs: Inline[] }) {
+  if (!runs.some((r) => r.kind === 'math')) {
+    return (
+      <Txt variant="body" c={color.inkSecondary}>
+        {runs.map((run, k) => (
+          <InlineRun key={k} run={run} />
+        ))}
+      </Txt>
+    );
   }
-  const words: Inline[] = [];
-  for (const r of runs) {
-    if (r.kind !== 'text') {
-      words.push(r);
-      continue;
-    }
-    // Keep the separators so spacing between words survives.
-    for (const piece of r.value.split(/(\s+)/)) {
-      if (!piece) continue;
-      words.push({ kind: 'text', value: piece });
-    }
-  }
-  return words.map((run, k) => <InlineRun key={k} run={run} />);
+  const words = runs.flatMap((r): Inline[] =>
+    r.kind === 'math'
+      ? [r]
+      : // Keep the separators so spacing between words survives.
+        r.value
+          .split(/(\s+)/)
+          .filter(Boolean)
+          .map((value) => ({ kind: r.kind, value })),
+  );
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+      {words.map((run, k) => (
+        <InlineRun key={k} run={run} />
+      ))}
+    </View>
+  );
 }
 
 /** Render one Markdown + LaTeX source string as rich text. */
@@ -106,17 +124,10 @@ export function RichText(props: { children: string; style?: ViewStyle }) {
               {b.items.map((runs, j) => (
                 <View key={j} style={{ flexDirection: 'row', gap: sp.sm }}>
                   <Txt variant="body" c={color.inkMuted}>
-                    {'\u2022'}
+                    {b.markers[j]}
                   </Txt>
-                  <View
-                    style={{
-                      flex: 1,
-                      flexDirection: 'row',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                    }}
-                  >
-                    {renderRuns(runs)}
+                  <View style={{ flex: 1 }}>
+                    <Runs runs={runs} />
                   </View>
                 </View>
               ))}
@@ -124,14 +135,7 @@ export function RichText(props: { children: string; style?: ViewStyle }) {
           );
         }
 
-        return (
-          <View
-            key={i}
-            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}
-          >
-            {renderRuns(b.runs)}
-          </View>
-        );
+        return <Runs key={i} runs={b.runs} />;
       })}
     </View>
   );

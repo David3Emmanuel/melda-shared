@@ -12,17 +12,21 @@
 export type Inline =
   | { kind: 'text'; value: string }
   | { kind: 'bold'; value: string }
+  | { kind: 'italic'; value: string }
   | { kind: 'math'; value: string; display: boolean };
 
 export type Block =
   | { kind: 'math'; tex: string; display: true }
   | { kind: 'heading'; text: string }
-  | { kind: 'list'; items: Inline[][] }
+  // One marker per item: a bullet, or the author's own number ("1.").
+  | { kind: 'list'; items: Inline[][]; markers: string[] }
   | { kind: 'paragraph'; runs: Inline[] };
 
-// Inline math: $...$ or \(...\); bold: **...**. Order matters only when two could
-// start at the same index, and they cannot (different lead characters).
-const INLINE_RE = /\$([^$\n]+)\$|\\\(([\s\S]+?)\\\)|\*\*([^*\n]+)\*\*/g;
+// Inline math: $...$ or \(...\); bold: **...**; italic: *...*. Bold is tried
+// before italic because both start with an asterisk, and italic must hug its text
+// and sit at a word edge so "2 * 3 * 4" and "2*3*4" stay literal.
+const INLINE_RE =
+  /\$([^$\n]+)\$|\\\(([\s\S]+?)\\\)|\*\*([^*\n]+)\*\*|(?<![\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g;
 
 /** Split one line of text into text / bold / inline-math runs. */
 export function tokenizeInline(line: string): Inline[] {
@@ -34,7 +38,8 @@ export function tokenizeInline(line: string): Inline[] {
     if (m.index > last) out.push({ kind: 'text', value: line.slice(last, m.index) });
     if (m[1] !== undefined) out.push({ kind: 'math', value: m[1], display: false });
     else if (m[2] !== undefined) out.push({ kind: 'math', value: m[2], display: false });
-    else out.push({ kind: 'bold', value: m[3] });
+    else if (m[3] !== undefined) out.push({ kind: 'bold', value: m[3] });
+    else out.push({ kind: 'italic', value: m[4] });
     last = m.index + m[0].length;
   }
   if (last < line.length) out.push({ kind: 'text', value: line.slice(last) });
@@ -50,27 +55,46 @@ const DISPLAY_SPLIT_RE = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g;
 export function parseBlocks(src: string): Block[] {
   const out: Block[] = [];
 
+  // Line by line, so "Steps:\n1. First\n2. Second" is a paragraph and then a list
+  // even though no blank line separates them.
   const emitText = (text: string): void => {
     for (const raw of text.split(/\n\s*\n/)) {
-      const b = raw.trim();
-      if (!b) continue;
+      let prose: string[] = [];
+      let list: { items: string[]; markers: string[] } | null = null;
+      const flushProse = () => {
+        const p = prose.join('\n').trim();
+        if (p) out.push({ kind: 'paragraph', runs: tokenizeInline(p) });
+        prose = [];
+      };
+      const flushList = () => {
+        if (list) {
+          out.push({ kind: 'list', items: list.items.map(tokenizeInline), markers: list.markers });
+        }
+        list = null;
+      };
 
-      const heading = b.match(/^#{1,3}\s+(.+)$/);
-      if (heading) {
-        out.push({ kind: 'heading', text: heading[1].trim() });
-        continue;
+      for (const line of raw.split('\n')) {
+        const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+        const item = line.match(/^\s*([-*+]|\d{1,3}[.)])\s+(.+)$/);
+        if (heading) {
+          flushProse();
+          flushList();
+          out.push({ kind: 'heading', text: heading[1].trim() });
+        } else if (item) {
+          flushProse();
+          list ??= { items: [], markers: [] };
+          list.items.push(item[2]);
+          list.markers.push(/\d/.test(item[1]) ? item[1] : '\u2022');
+        } else if (list && /^\s+\S/.test(line)) {
+          // An indented line continues the item above it.
+          list.items[list.items.length - 1] += ` ${line.trim()}`;
+        } else {
+          flushList();
+          prose.push(line);
+        }
       }
-
-      const lines = b.split('\n');
-      if (lines.every((l) => /^\s*-\s+/.test(l))) {
-        out.push({
-          kind: 'list',
-          items: lines.map((l) => tokenizeInline(l.replace(/^\s*-\s+/, ''))),
-        });
-        continue;
-      }
-
-      out.push({ kind: 'paragraph', runs: tokenizeInline(b) });
+      flushProse();
+      flushList();
     }
   };
 
@@ -86,4 +110,43 @@ export function parseBlocks(src: string): Block[] {
   emitText(src.slice(last));
 
   return out;
+}
+
+const TEX_WORDS: Record<string, string> = {
+  times: 'times',
+  cdot: 'times',
+  div: 'divided by',
+  pm: 'plus or minus',
+  le: 'is at most',
+  leq: 'is at most',
+  ge: 'is at least',
+  geq: 'is at least',
+  ne: 'is not equal to',
+  neq: 'is not equal to',
+  approx: 'is about',
+  to: 'gives',
+  rightarrow: 'gives',
+  sqrt: 'square root of',
+};
+
+/**
+ * A spoken label for a formula, so a screen reader hears "N = n times N sub A"
+ * instead of nothing. Covers school-level notation; anything it does not know is
+ * read as its command name. The upgrade path is MathJax's speech-rule-engine.
+ */
+export function texToLabel(tex: string): string {
+  return tex
+    .replace(/\\(?:mathrm|text|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, ' $1 ')
+    .replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, ' $1 over $2 ')
+    .replace(/\\(?:begin|end)\s*\{[^{}]*\}/g, ' ')
+    .replace(/\\\\/g, ', ')
+    .replace(/\\[,;:!]/g, ' ')
+    .replace(/\\(?:left|right)(?![a-zA-Z])/g, '')
+    .replace(/\\([a-zA-Z]+)/g, (_, cmd: string) => ` ${TEX_WORDS[cmd] ?? cmd} `)
+    .replace(/\^/g, ' to the power ')
+    .replace(/_/g, ' sub ')
+    .replace(/-(?=\s*\d)/g, ' minus ')
+    .replace(/[{}\\&]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

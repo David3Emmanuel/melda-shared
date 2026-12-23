@@ -72,7 +72,10 @@ function lengthPx(value: string | undefined, fontPx: number): number | null {
 function viewBoxSize(svgTag: string): { w: number; h: number } | null {
   const m = svgTag.match(/viewBox="([^"]+)"/);
   if (!m) return null;
-  const parts = m[1].trim().split(/[\s,]+/).map(Number);
+  const parts = m[1]
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
   return { w: parts[2], h: parts[3] };
 }
@@ -119,23 +122,13 @@ export function texToImage(
     return null;
   }
 
-  // Cap very wide display math so it fits the content column.
-  const MAX_W = 320;
-  if (width > MAX_W) {
-    height = (height * MAX_W) / width;
-    width = MAX_W;
-  }
-
   // Strip the ex/em sizes (and the inline style) that RN-SVG cannot parse; the
   // viewBox is kept so the drawing scales to the explicit width/height props.
   const cleanedOpenTag = openTag
     .replace(/\s(?:width|height|style)="[^"]*"/g, '')
     .replace(/\srole="[^"]*"/g, '')
     .replace(/\sfocusable="[^"]*"/g, '');
-  const cleaned = (cleanedOpenTag + raw.slice(openTag.length)).replace(
-    /currentColor/g,
-    ink,
-  );
+  const cleaned = (cleanedOpenTag + raw.slice(openTag.length)).replace(/currentColor/g, ink);
 
   return { svg: cleaned, width: Math.round(width), height: Math.round(height) };
 }
