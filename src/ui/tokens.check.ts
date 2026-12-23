@@ -31,8 +31,8 @@ function main() {
   eq(dueLabel(inDays(0), NOW).text, 'Due today', 'same day reads "Due today"');
   eq(dueLabel(inDays(1), NOW).text, 'Due tomorrow', 'next day reads "Due tomorrow"');
   eq(dueLabel(inDays(3), NOW).text, 'Due in 3 days', 'a few days out counts the days');
-  eq(dueLabel(inDays(-1), NOW).text, 'Closed yesterday', 'one day past reads "Closed yesterday"');
-  eq(dueLabel(inDays(-4), NOW).text, 'Closed 4 days ago', 'further past counts days ago');
+  eq(dueLabel(inDays(-1), NOW).text, 'Past due by 1 day', 'one day past is singular');
+  eq(dueLabel(inDays(-4), NOW).text, 'Past due by 4 days', 'further past counts days ago');
 
   eq(dueLabel(inDays(0), NOW).closed, false, 'due today is not yet closed');
   eq(dueLabel(inDays(-1), NOW).closed, true, 'a past due day is closed');

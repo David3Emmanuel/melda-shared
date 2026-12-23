@@ -138,7 +138,8 @@ export const adaptationLabel: Record<string, string> = {
  * Human due-date for a review, at day granularity (a classroom deadline is a
  * date, not a time-of-day). `now` is injectable so the label is testable without
  * a real clock. `tone` drives the text colour (warn when due within a day),
- * `closed` is true once the due day has passed.
+ * `closed` is true once the due day has passed (late work is still accepted, so
+ * the text says "Past due", not "Closed").
  * Day buckets only, no "in 3 hours" - upgrade path is
  * Intl.RelativeTimeFormat if finer buckets are ever needed.
  */
@@ -159,7 +160,7 @@ export const dueLabel = (
   if (days < 0) {
     const n = -days;
     return {
-      text: n === 1 ? 'Closed yesterday' : `Closed ${n} days ago`,
+      text: `Past due by ${n} day${n === 1 ? '' : 's'}`,
       tone: 'neutral',
       closed: true,
     };
