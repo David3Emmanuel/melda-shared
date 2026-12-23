@@ -1,4 +1,4 @@
-// ponytail: inbox (30KB) and reviews (59KB) are the two heavy glyphs - the design generator emitted shaded multi-path versions. They render as clean thin outlines at icon size; a simplified 1-2 path re-export from the design team would cut ~90KB. Upgrade path: replace their ICON_XML entries.
+// Known cost: inbox (30KB) and reviews (59KB) are the two heavy glyphs - the design generator emitted shaded multi-path versions. They render as clean thin outlines at icon size; a simplified 1-2 path re-export from the design team would cut ~90KB. Upgrade path: replace their ICON_XML entries.
 // AUTO-GENERATED from the design-assets handoff (icons.zip + regenerated + final).
 // Each entry is the stripped <svg> (C2PA metadata removed); `fill="#1439FF"` is
 // the swappable brand accent the Icon component replaces at render time.

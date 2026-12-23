@@ -96,8 +96,16 @@ export function Txt(props: {
   /** Element id (id= on web) so an aria-labelledby can point at this text. */
   nativeID?: string;
 }) {
-  const { children, variant = 'body', c = color.ink, w, center, style, numberOfLines, nativeID } =
-    props;
+  const {
+    children,
+    variant = 'body',
+    c = color.ink,
+    w,
+    center,
+    style,
+    numberOfLines,
+    nativeID,
+  } = props;
   return (
     <Text
       nativeID={nativeID}
@@ -570,7 +578,11 @@ export function ErrorState(props: { title?: string; message?: string; onRetry?: 
   const { title = 'Something went wrong', message, onRetry } = props;
   return (
     <View style={styles.empty}>
-      <SvgXml xml={EMPTY_STATE_XML.error.replace(/#1439FF/g, color.warnInk)} width={72} height={72} />
+      <SvgXml
+        xml={EMPTY_STATE_XML.error.replace(/#1439FF/g, color.warnInk)}
+        width={72}
+        height={72}
+      />
       <Txt variant="h3" center>
         {title}
       </Txt>
@@ -597,7 +609,7 @@ const styles = StyleSheet.create({
     borderColor: color.border,
     // boxShadow replaces the deprecated shadow* props / elevation: it renders on
     // react-native-web and on new-architecture native (both apps run
-    // newArchEnabled). ponytail: if an app ever turns the new arch off, Android
+    // newArchEnabled). Known limit: if an app ever turns the new arch off, Android
     // loses the shadow and needs `elevation` back.
     boxShadow: '0px 3px 10px rgba(11, 18, 32, 0.05)',
   },
