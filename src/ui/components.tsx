@@ -11,9 +11,10 @@
 // `melda-shared` root, never loads it. Each app's Metro bundler transpiles this
 // .tsx the same way it does the app's own screens, so no build step is needed here.
 
-import { type ReactNode, useCallback, useState } from 'react';
+import { Children, type ReactNode, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,18 +23,30 @@ import {
   TextInput,
   type TextInputProps,
   type TextStyle,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SvgXml } from 'react-native-svg';
-import { color, font, radius, sp, type Tone, toneStyle, weight } from './tokens';
+import Svg, { Path, SvgXml } from 'react-native-svg';
+import {
+  color,
+  font,
+  headingCovers,
+  headingFamily,
+  radius,
+  sp,
+  type Tone,
+  toneStyle,
+  weight,
+} from './tokens';
 import { EMPTY_STATE_XML, ICON_XML, type EmptyStateArt, type IconName } from './icons';
+import { HeroMolecule, useEntrance } from './art';
 import { WORDMARK_XML } from './brand';
+import { dotsPath, linesPath } from './molecule';
 
-// Brand artwork (wordmark + login/hero motifs) re-exported for the screens that
-// place them directly; the wordmark also gets a component below.
-export { HERO_SHAPE_XML, LOGIN_MOTIF_XML, WORDMARK_XML } from './brand';
+// The illustrated and animated brand pieces live in ./art.
+export { ClassMolecule, HeroMolecule, LessonCover, ScoreRing } from './art';
 
 // Rich text (Markdown + LaTeX math -> SVG) lives in its own file so the heavy
 // MathJax import only loads where a screen actually renders RichText; re-exported
@@ -61,11 +74,11 @@ export function Icon(props: { name: IconName; size?: number; color?: string }) {
 // --- wordmark ----------------------------------------------------------------
 // The logo lockup (open-book mark + 'MELDA' lettering) at equal element heights,
 // as a vector cropped to its bounds so it scales tight. Aspect ~5.95:1.
-export function Wordmark(props: { width?: number }) {
-  const { width = 200 } = props;
+export function Wordmark(props: { width?: number; color?: string }) {
+  const { width = 200, color: c = color.accent } = props;
   return (
     <SvgXml
-      xml={WORDMARK_XML.replace(/#1439FF/g, color.accent)}
+      xml={WORDMARK_XML.replace(/#1439FF/g, c)}
       width={width}
       height={Math.round(width / 5.95)}
     />
@@ -76,9 +89,9 @@ export function Wordmark(props: { width?: number }) {
 type TxtVariant = 'display' | 'h1' | 'h2' | 'h3' | 'body' | 'small' | 'tiny';
 
 const VARIANT: Record<TxtVariant, TextStyle> = {
-  display: { fontSize: font.display, lineHeight: font.display * 1.1, fontWeight: weight.bold },
-  h1: { fontSize: font.h1, lineHeight: font.h1 * 1.2, fontWeight: weight.bold },
-  h2: { fontSize: font.h2, lineHeight: font.h2 * 1.25, fontWeight: weight.semibold },
+  display: { fontFamily: headingFamily, fontSize: font.display, lineHeight: font.display * 1.1 },
+  h1: { fontFamily: headingFamily, fontSize: font.h1, lineHeight: font.h1 * 1.2 },
+  h2: { fontFamily: headingFamily, fontSize: font.h2, lineHeight: font.h2 * 1.25 },
   h3: { fontSize: font.h3, lineHeight: font.h3 * 1.3, fontWeight: weight.semibold },
   body: { fontSize: font.body, lineHeight: font.body * 1.45 },
   small: { fontSize: font.small, lineHeight: font.small * 1.4 },
@@ -106,6 +119,9 @@ export function Txt(props: {
     numberOfLines,
     nativeID,
   } = props;
+  const uncovered =
+    VARIANT[variant].fontFamily !== undefined &&
+    !Children.toArray(children).every((t) => typeof t === 'object' || headingCovers(String(t)));
   return (
     <Text
       nativeID={nativeID}
@@ -113,6 +129,7 @@ export function Txt(props: {
       style={[
         VARIANT[variant],
         { color: c },
+        uncovered ? { fontFamily: 'System', fontWeight: weight.bold } : null,
         w ? { fontWeight: w } : null,
         center ? { textAlign: 'center' } : null,
         style,
@@ -132,8 +149,19 @@ export function Screen(props: {
   right?: ReactNode;
   maxWidth?: number;
   onRefresh?: () => Promise<unknown> | void;
+  /** A full-width accent panel above the content, usually a <Hero>. */
+  hero?: ReactNode;
 }) {
-  const { children, title, subtitle, scroll = true, right, maxWidth = 760, onRefresh } = props;
+  const {
+    children,
+    title,
+    subtitle,
+    scroll = true,
+    right,
+    maxWidth = 760,
+    onRefresh,
+    hero,
+  } = props;
   const [refreshing, setRefreshing] = useState(false);
   // Pull-to-refresh: run the screen's reload (useApi's, which resolves when the
   // fetch lands) and hold the spinner until it does. On web the pull gesture is
@@ -173,10 +201,14 @@ export function Screen(props: {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.safe, hero ? { backgroundColor: color.accent } : null]}
+      edges={['top', 'left', 'right']}
+    >
       {scroll ? (
         <ScrollView
-          contentContainerStyle={styles.scrollOuter}
+          style={hero ? { backgroundColor: color.appBg } : undefined}
+          contentContainerStyle={hero ? undefined : styles.scrollOuter}
           showsVerticalScrollIndicator={false}
           refreshControl={
             onRefresh ? (
@@ -189,12 +221,145 @@ export function Screen(props: {
             ) : undefined
           }
         >
-          {body}
+          {hero}
+          {hero ? <View style={[styles.scrollOuter, styles.overHero]}>{body}</View> : body}
         </ScrollView>
       ) : (
         <View style={[styles.scrollOuter, { flex: 1 }]}>{body}</View>
       )}
     </SafeAreaView>
+  );
+}
+
+/**
+ * The accent panel at the top of a landing screen. Leaves room at its foot for the
+ * first card to overlap it (see styles.overHero).
+ */
+export function Hero(props: {
+  children: ReactNode;
+  maxWidth?: number;
+  /** Moves the molecule down, clear of a button in the top right corner. */
+  artTop?: number;
+}) {
+  return (
+    <View style={styles.hero}>
+      <View style={{ width: '100%', maxWidth: props.maxWidth ?? 760 }}>
+        <HeroMolecule
+          style={{ position: 'absolute', right: -sp.lg, top: (props.artTop ?? 0) - sp.xl }}
+        />
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The signed-out page of both apps: who MELDA is beside the form on a wide window,
+ * above it on a phone, where only the headline fits.
+ */
+export function AuthLayout(props: {
+  headline: string;
+  points: string[];
+  children: ReactNode;
+  footer: string;
+}) {
+  const { headline, points, children, footer } = props;
+  const { width, height } = useWindowDimensions();
+  const wide = width >= 900;
+  const foot = (
+    <Txt variant="small" c={color.inkMuted} center>
+      {footer}
+    </Txt>
+  );
+  if (!wide)
+    return (
+      <Screen
+        maxWidth={480}
+        hero={
+          <Hero maxWidth={480}>
+            <View style={{ gap: sp.xl, paddingTop: sp.md, paddingBottom: sp.xl }}>
+              <Wordmark width={128} color={color.inkInverse} />
+              <Txt variant="h1" c={color.inkInverse} style={{ maxWidth: 200, minHeight: 100 }}>
+                {headline}
+              </Txt>
+            </View>
+          </Hero>
+        }
+      >
+        <Card style={{ padding: sp.xl }}>{children}</Card>
+        {foot}
+      </Screen>
+    );
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: color.appBg }}>
+      <View style={styles.authPanel}>
+        <Wordmark width={176} color={color.inkInverse} />
+        {/* A short window has no room for it between the logo and the headline. */}
+        {height >= 680 ? <HeroMolecule style={styles.authArt} /> : null}
+        <View style={{ gap: sp.xl, maxWidth: 440 }}>
+          <Txt variant="display" c={color.inkInverse}>
+            {headline}
+          </Txt>
+          <View style={{ gap: sp.md }}>
+            {points.map((point) => (
+              <Row key={point} gap={sp.md}>
+                <View style={styles.authDot} />
+                <Txt c={color.inkInverse} style={{ flex: 1 }}>
+                  {point}
+                </Txt>
+              </Row>
+            ))}
+          </View>
+        </View>
+      </View>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.authForm}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: '100%', maxWidth: 400, gap: sp.xl }}>
+          {children}
+          {foot}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+/** A two or three way switch between views of one page. */
+export function Tabs<T extends string>(props: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  const [focused, setFocused] = useState<T | null>(null);
+  return (
+    <View accessibilityRole="tablist" style={styles.tabs}>
+      {props.options.map((o) => {
+        const on = o.value === props.value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            aria-selected={on}
+            disabled={props.disabled}
+            onPress={() => props.onChange(o.value)}
+            onFocus={() => setFocused(o.value)}
+            onBlur={() => setFocused(null)}
+            style={[
+              styles.tab,
+              on ? styles.tabOn : null,
+              focused === o.value ? styles.focused : null,
+            ]}
+          >
+            <Txt variant="small" w={weight.semibold} c={on ? color.ink : color.inkSecondary}>
+              {o.label}
+            </Txt>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -286,6 +451,8 @@ export function Input(props: {
     nativeID,
     style,
   } = props;
+  const [revealed, setRevealed] = useState(false);
+  const [revealFocused, setRevealFocused] = useState(false);
   return (
     <View style={style}>
       {label ? (
@@ -298,25 +465,45 @@ export function Input(props: {
           {label}
         </Txt>
       ) : null}
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={color.inkMuted}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        secureTextEntry={secureTextEntry}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={autoCorrect}
-        autoComplete={autoComplete}
-        textContentType={textContentType}
-        editable={editable}
-        returnKeyType={onSubmitEditing ? 'done' : undefined}
-        onSubmitEditing={onSubmitEditing}
-        nativeID={nativeID}
-        accessibilityLabel={label ?? placeholder}
-        style={[styles.input, multiline ? styles.inputMultiline : null]}
-      />
+      <View>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={color.inkMuted}
+          multiline={multiline}
+          keyboardType={keyboardType}
+          secureTextEntry={secureTextEntry && !revealed}
+          autoCapitalize={autoCapitalize}
+          autoCorrect={autoCorrect}
+          autoComplete={autoComplete}
+          textContentType={textContentType}
+          editable={editable}
+          returnKeyType={onSubmitEditing ? 'done' : undefined}
+          onSubmitEditing={onSubmitEditing}
+          nativeID={nativeID}
+          accessibilityLabel={label ?? placeholder}
+          style={[
+            styles.input,
+            multiline ? styles.inputMultiline : null,
+            secureTextEntry ? { paddingRight: 68 } : null,
+          ]}
+        />
+        {secureTextEntry ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            onPress={() => setRevealed(!revealed)}
+            onFocus={() => setRevealFocused(true)}
+            onBlur={() => setRevealFocused(false)}
+            style={[styles.reveal, revealFocused ? styles.focused : null]}
+          >
+            <Txt variant="small" w={weight.semibold} c={color.accent}>
+              {revealed ? 'Hide' : 'Show'}
+            </Txt>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -357,7 +544,8 @@ export function Badge(props: { label: string; tone?: Tone; dot?: boolean }) {
 export function Button(props: {
   title: string;
   onPress?: () => void;
-  variant?: 'primary' | 'secondary' | 'ghost';
+  /** The two inverse variants are for accent panels. */
+  variant?: 'primary' | 'secondary' | 'ghost' | 'inverse' | 'inverseGhost';
   size?: 'md' | 'sm';
   loading?: boolean;
   disabled?: boolean;
@@ -380,12 +568,19 @@ export function Button(props: {
     size === 'sm' ? styles.btnSm : null,
     variant === 'primary' ? styles.btnPrimary : null,
     variant === 'secondary' ? styles.btnSecondary : null,
-    variant === 'ghost' ? styles.btnGhost : null,
+    variant === 'ghost' || variant === 'inverseGhost' ? styles.btnGhost : null,
+    variant === 'inverse' ? styles.btnInverse : null,
     isDisabled ? { opacity: 0.5 } : null,
     style,
   ].filter(Boolean) as ViewStyle[];
-  const fg =
-    variant === 'primary' ? color.inkInverse : variant === 'secondary' ? color.ink : color.accent;
+  const fg = {
+    primary: color.inkInverse,
+    secondary: color.ink,
+    ghost: color.accent,
+    inverse: color.accentInk,
+    inverseGhost: color.inkInverse,
+  }[variant];
+  const focusRing = variant.startsWith('inverse') ? styles.focusedInverse : styles.focused;
   return (
     <Pressable
       disabled={isDisabled}
@@ -396,7 +591,7 @@ export function Button(props: {
       style={({ pressed, hovered, focused }: PressState) => [
         ...base,
         !isDisabled && hovered ? styles.hovered : null,
-        !isDisabled && focused ? styles.focused : null,
+        !isDisabled && focused ? focusRing : null,
         pressed && !isDisabled ? styles.pressed : null,
       ]}
     >
@@ -458,7 +653,7 @@ export function SectionTitle(props: { title: string; caption?: string; action?: 
   return (
     <View style={styles.sectionTitle}>
       <View style={{ flex: 1 }}>
-        <Txt variant="h3">{props.title}</Txt>
+        <Txt variant="h2">{props.title}</Txt>
         {props.caption ? (
           <Txt variant="small" c={color.inkMuted}>
             {props.caption}
@@ -485,6 +680,7 @@ export function BarRow(props: {
   onPress?: () => void;
 }) {
   const { label, value, max = 100, display, fill = color.struggle, sub, onPress } = props;
+  const grow = useEntrance();
   const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   const inner = (
     <View style={{ gap: 6, paddingVertical: sp.sm }}>
@@ -497,7 +693,17 @@ export function BarRow(props: {
         </Txt>
       </View>
       <View style={styles.track}>
-        <View style={[styles.fill, { width: `${pct * 100}%`, backgroundColor: fill }]} />
+        <Animated.View
+          style={[
+            styles.fill,
+            {
+              width: `${pct * 100}%`,
+              backgroundColor: fill,
+              transformOrigin: 'left',
+              transform: [{ scaleX: grow }],
+            },
+          ]}
+        />
       </View>
       {sub ? (
         <Txt variant="tiny" c={color.inkMuted}>
@@ -542,6 +748,34 @@ export function Loading(props: { label?: string }) {
 }
 
 // --- empty state -------------------------------------------------------------
+// Empty-state art sits at the centre of a small molecule, the brand motif.
+const FRAME_DOTS = [
+  { x: 110, y: 75, r: 0 },
+  { x: 26, y: 40, r: 11 },
+  { x: 196, y: 34, r: 14 },
+  { x: 36, y: 122, r: 14 },
+  { x: 190, y: 118, r: 9 },
+];
+const FRAME_LINES = linesPath(FRAME_DOTS, [
+  [0, 1],
+  [0, 2],
+  [0, 3],
+  [0, 4],
+]);
+
+function ArtFrame({ children }: { children: ReactNode }) {
+  return (
+    <View aria-hidden style={{ width: 220, height: 150, alignItems: 'center' }}>
+      <Svg width={220} height={150} style={{ position: 'absolute' }}>
+        <Path d={FRAME_LINES} stroke="#B9A3FF" strokeWidth={5} strokeLinecap="round" />
+        <Path d={dotsPath([FRAME_DOTS[1], FRAME_DOTS[4]])} fill={color.sky} />
+        <Path d={dotsPath([FRAME_DOTS[2], FRAME_DOTS[3]])} fill={color.violet} />
+      </Svg>
+      <View style={styles.artDisc}>{children}</View>
+    </View>
+  );
+}
+
 export function EmptyState(props: {
   title: string;
   body?: string;
@@ -554,11 +788,15 @@ export function EmptyState(props: {
   return (
     <View style={styles.empty}>
       {art ? (
-        <SvgXml xml={EMPTY_STATE_XML[art]} width={120} height={120} />
+        <ArtFrame>
+          <SvgXml xml={EMPTY_STATE_XML[art]} width={92} height={92} />
+        </ArtFrame>
       ) : icon ? (
-        <Icon name={icon} size={40} color={color.inkMuted} />
+        <ArtFrame>
+          <Icon name={icon} size={44} color={color.accent} />
+        </ArtFrame>
       ) : null}
-      <Txt variant="h3" center>
+      <Txt variant="h2" center>
         {title}
       </Txt>
       {body ? (
@@ -583,7 +821,7 @@ export function ErrorState(props: { title?: string; message?: string; onRetry?: 
         width={72}
         height={72}
       />
-      <Txt variant="h3" center>
+      <Txt variant="h2" center>
         {title}
       </Txt>
       {message ? (
@@ -599,19 +837,37 @@ export function ErrorState(props: { title?: string; message?: string; onRetry?: 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.appBg },
   scrollOuter: { padding: sp.lg, paddingBottom: sp.xxl, alignItems: 'center' },
+  overHero: { marginTop: -84 },
+  hero: {
+    alignItems: 'center',
+    backgroundColor: color.accent,
+    borderBottomLeftRadius: radius.xl,
+    borderBottomRightRadius: radius.xl,
+    paddingHorizontal: sp.lg,
+    paddingTop: sp.xl,
+    paddingBottom: 88,
+    overflow: 'hidden',
+  },
+  artDisc: {
+    marginTop: 11,
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    backgroundColor: color.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   content: { width: '100%', gap: sp.lg },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: sp.sm },
   card: {
     backgroundColor: color.card,
     borderRadius: radius.lg,
     padding: sp.lg,
-    borderWidth: 1,
-    borderColor: color.border,
     // boxShadow replaces the deprecated shadow* props / elevation: it renders on
     // react-native-web and on new-architecture native (both apps run
     // newArchEnabled). Known limit: if an app ever turns the new arch off, Android
     // loses the shadow and needs `elevation` back.
-    boxShadow: '0px 3px 10px rgba(11, 18, 32, 0.05)',
+    boxShadow: '0px 2px 10px rgba(20, 40, 140, 0.08)',
   },
   pressed: { opacity: 0.7 },
   // Web-only affordances (react-native-web): a light dim on hover and a keyboard
@@ -619,7 +875,50 @@ const styles = StyleSheet.create({
   // cards and square bar rows alike, with no layout shift.
   hovered: { opacity: 0.85 },
   focused: { boxShadow: `0 0 0 2px ${color.accent}` },
+  focusedInverse: { boxShadow: `0 0 0 2px ${color.accent}, 0 0 0 4px ${color.inkInverse}` },
   divider: { height: 1, backgroundColor: color.border },
+  authPanel: {
+    width: '48%',
+    justifyContent: 'space-between',
+    backgroundColor: color.accent,
+    borderTopRightRadius: radius.xl,
+    borderBottomRightRadius: radius.xl,
+    padding: 56,
+    overflow: 'hidden',
+  },
+  authArt: {
+    position: 'absolute',
+    right: 24,
+    top: 88,
+    transformOrigin: 'top right',
+    transform: [{ scale: 1.6 }],
+  },
+  authDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: color.sky },
+  authForm: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: sp.xxl },
+  tabs: {
+    flexDirection: 'row',
+    padding: sp.xs,
+    borderRadius: radius.md,
+    backgroundColor: color.neutralSoft,
+  },
+  tab: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  tabOn: { backgroundColor: color.card, boxShadow: '0px 1px 4px rgba(20, 40, 140, 0.14)' },
+  reveal: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    minWidth: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+  },
   input: {
     minHeight: 48,
     borderWidth: 1,
@@ -654,6 +953,7 @@ const styles = StyleSheet.create({
   btnSm: { minHeight: 38, paddingHorizontal: sp.md, borderRadius: radius.sm },
   btnPrimary: { backgroundColor: color.accent },
   btnSecondary: { backgroundColor: color.card, borderWidth: 1, borderColor: color.border },
+  btnInverse: { backgroundColor: color.card },
   btnGhost: { backgroundColor: 'transparent' },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: sp.sm, marginBottom: sp.xs },
   barLabelRow: { flexDirection: 'row', alignItems: 'center', gap: sp.sm },

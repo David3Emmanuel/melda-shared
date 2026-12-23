@@ -8,7 +8,7 @@
 
 export const color = {
   // surfaces
-  appBg: '#F4F5F7',
+  appBg: '#FBFAF8',
   card: '#FFFFFF',
   cardAlt: '#FBFBFC',
   border: '#E4E7EC',
@@ -24,6 +24,13 @@ export const color = {
   accent: '#1439FF',
   accentSoft: '#E8ECFF',
   accentInk: '#0F2FC4',
+
+  // supporting brand colours: decoration and neutral labels only, never status
+  violet: '#6B3DF5',
+  violetSoft: '#EDE7FF',
+  violetInk: '#4C1D95',
+  sky: '#35C2FF',
+  skySoft: '#D6F1FF',
 
   // status (paired with labels in the UI)
   struggle: '#DC2626',
@@ -41,17 +48,31 @@ export const color = {
 /** 4pt spacing grid. */
 export const sp = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, huge: 44 } as const;
 
-export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
+export const radius = { sm: 10, md: 14, lg: 20, xl: 28, pill: 999 } as const;
 
 export const font = {
-  display: 32,
-  h1: 24,
-  h2: 19,
+  display: 40,
+  h1: 28,
+  h2: 21,
   h3: 16,
   body: 15,
   small: 13,
   tiny: 11,
 } as const;
+
+/**
+ * The heading typeface. Each app loads it under this name in its root layout; the
+ * file is semibold already, so headings set no fontWeight on top of it.
+ */
+export const headingFamily = 'Fredoka';
+
+/**
+ * Whether the heading typeface can draw all of `text`. It has no letters such as
+ * ọ, ẹ, ṣ, ŋ or ƙ, and a name set half in one face and half in another looks
+ * broken, so such a heading falls back to the system face as a whole.
+ */
+export const headingCovers = (text: string): boolean =>
+  /^[\n\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026]*$/.test(text);
 
 export const weight = {
   regular: '400',
@@ -60,7 +81,7 @@ export const weight = {
   bold: '700',
 } as const;
 
-export type Tone = 'struggle' | 'warn' | 'ok' | 'accent' | 'neutral';
+export type Tone = 'struggle' | 'warn' | 'ok' | 'accent' | 'violet' | 'neutral';
 
 /** Background/foreground pair for a soft badge or tile of a given tone. */
 export const toneStyle = (tone: Tone): { bg: string; fg: string } => {
@@ -73,6 +94,8 @@ export const toneStyle = (tone: Tone): { bg: string; fg: string } => {
       return { bg: color.okSoft, fg: color.okInk };
     case 'accent':
       return { bg: color.accentSoft, fg: color.accentInk };
+    case 'violet':
+      return { bg: color.violetSoft, fg: color.violetInk };
     case 'neutral':
       return { bg: color.neutralSoft, fg: color.inkSecondary };
   }
@@ -89,6 +112,8 @@ export const toneFill = (tone: Tone): string => {
       return color.ok;
     case 'accent':
       return color.accent;
+    case 'violet':
+      return color.violet;
     case 'neutral':
       return color.inkMuted;
   }

@@ -1,6 +1,6 @@
 {
   "name": "melda-shared",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Shared domain models, insight aggregation, experience grading, the AI service interface, the deterministic demo seed, and the REST contract for MELDA.",
   "license": "MIT",
   "main": "dist/index.js",
@@ -32,7 +32,8 @@
     "check:experience": "tsx src/domain/experience.check.ts",
     "check:ui": "tsx src/ui/tokens.check.ts",
     "check:richtext": "tsx src/ui/richTextParse.check.ts",
-    "check": "pnpm check:insights && pnpm check:experience && pnpm check:ui && pnpm check:richtext",
+    "check:molecule": "tsx src/ui/molecule.check.ts",
+    "check": "pnpm check:insights && pnpm check:experience && pnpm check:ui && pnpm check:richtext && pnpm check:molecule",
     "format": "prettier --write ."
   },
   "devDependencies": {

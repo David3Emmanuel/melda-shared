@@ -3,7 +3,7 @@
 // what this pins: the day boundaries, the closed flag, the warn tone, and the
 // NaN guard. No React, no framework. `pnpm check:ui` (tsx).
 
-import { clampInt, dueLabel } from './tokens';
+import { clampInt, dueLabel, headingCovers } from './tokens';
 
 let passed = 0;
 function ok(cond: boolean, msg: string) {
@@ -60,6 +60,12 @@ function main() {
   eq(clampInt('', 1, 10, 3), 3, 'empty text falls back');
   eq(clampInt('abc', 1, 10, 3), 3, 'non-numeric text falls back');
   eq(clampInt('7.9', 1, 10, 3), 7, 'a decimal is floored to its integer part');
+
+  // headings: a name the typeface cannot fully draw falls back as a whole
+  eq(headingCovers('Hi, Amara'), true, 'plain Latin uses the heading face');
+  eq(headingCovers('Zoé’s review – 50%'), true, 'accents and typographic marks are covered');
+  eq(headingCovers('Hi, \u1eccl\u00e1'), false, 'a dotted O is not covered');
+  eq(headingCovers('O\u0323la'), false, 'nor is the same letter built from a combining dot');
 
   console.log(`\nAll ${passed} assertions passed.`);
 }
