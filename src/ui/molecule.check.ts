@@ -41,5 +41,6 @@ for (const [total, flagged] of [
     [...m.plain, ...m.marked].every((d) => d.x + d.r <= m.width && d.y + d.r <= m.height),
     `a class of ${total} fits its frame`,
   );
+  ok(m.width >= classMolecule(25, 0).width, `the dots of ${total} are never oversized`);
 }
 console.log(`All ${passed} molecule assertions passed.`);

@@ -151,7 +151,8 @@ export function classMolecule(total: number, flagged: number) {
     ),
   );
   return {
-    width: 26 * 2 + (cols - 1) * step + 12,
+    // Never narrower than a class of 25, or one or two dots would scale up to fill it.
+    width: Math.max(304, 26 * 2 + (cols - 1) * step + 12),
     height: 20 * 2 + (rows - 1) * step + 8,
     lines: linesPath(dots, bonds),
     plain: dots.filter((_, i) => !marked.has(i)),
